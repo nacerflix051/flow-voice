@@ -104,6 +104,14 @@ public class MainActivity extends Activity {
             }
         }));
 
+        root.addView(tv("5. Turn on the floating mic bubble", 16, "#14141F", true));
+        root.addView(btn("Open accessibility settings", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
+        }));
+
         root.addView(tv("Writing style", 16, "#14141F", true));
         Spinner sp2 = new Spinner(this);
         String[] names = {"Clean (default)", "Professional", "Casual", "Raw (exact words)"};

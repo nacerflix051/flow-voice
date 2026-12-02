@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">Shows a floating mic bubble over text boxes. Tap it, speak, and your cleaned text is pasted.</string>
+</resources>
