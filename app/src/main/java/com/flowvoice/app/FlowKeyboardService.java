@@ -412,58 +412,77 @@ public class FlowKeyboardService extends InputMethodService {
         parts.put(new JSONObject().put("text", buildPrompt()));
         parts.put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", "audio/wav").put("data", b64)));
         JSONObject body = new JSONObject();
-        body.put("contents", new JSONArray().put(new JSONObject().put("parts", parts)));
+        body.put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)));
         body.put("generationConfig", new JSONObject().put("temperature", 0.2));
         byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
 
-        String lastErr = "Unknown error";
+        boolean vertexFirst = key.startsWith("AQ.");
+        String firstErr = null;
         for (String model : MODELS) {
-            HttpURLConnection c = null;
-            try {
-                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-                c = (HttpURLConnection) url.openConnection();
-                c.setRequestMethod("POST");
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(90000);
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("x-goog-api-key", key);
-                c.setFixedLengthStreamingMode(payload.length);
-                OutputStream os = c.getOutputStream();
-                os.write(payload);
-                os.close();
-                int code = c.getResponseCode();
-                String resp = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
-                if (code >= 400) {
-                    lastErr = "HTTP " + code + " (" + model + "): " + shortMsg(resp);
-                    continue;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                boolean vertex = (attempt == 0) == vertexFirst;
+                String u;
+                if (vertex) {
+                    u = "https://aiplatform.googleapis.com/v1/publishers/google/models/" + model + ":generateContent?key=" + key;
+                } else {
+                    u = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
                 }
-                JSONObject j = new JSONObject(resp);
-                JSONArray cand = j.optJSONArray("candidates");
-                if (cand == null || cand.length() == 0) {
-                    lastErr = "No result (silence or blocked)";
-                    continue;
-                }
-                JSONArray ps = cand.getJSONObject(0).getJSONObject("content").optJSONArray("parts");
-                StringBuilder sb = new StringBuilder();
-                if (ps != null) {
-                    for (int i = 0; i < ps.length(); i++) {
-                        sb.append(ps.getJSONObject(i).optString("text", ""));
+                HttpURLConnection c = null;
+                String err = null;
+                try {
+                    c = (HttpURLConnection) new URL(u).openConnection();
+                    c.setRequestMethod("POST");
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(40000);
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json");
+                    if (!vertex) {
+                        c.setRequestProperty("x-goog-api-key", key);
+                    }
+                    c.setFixedLengthStreamingMode(payload.length);
+                    OutputStream os = c.getOutputStream();
+                    os.write(payload);
+                    os.close();
+                    int code = c.getResponseCode();
+                    String resp = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
+                    if (code >= 400) {
+                        err = "HTTP " + code + ": " + shortMsg(resp);
+                    } else {
+                        JSONObject j = new JSONObject(resp);
+                        JSONArray cand = j.optJSONArray("candidates");
+                        if (cand == null || cand.length() == 0) {
+                            err = "No result (silence or blocked)";
+                        } else {
+                            JSONArray ps = cand.getJSONObject(0).getJSONObject("content").optJSONArray("parts");
+                            StringBuilder sb = new StringBuilder();
+                            if (ps != null) {
+                                for (int i = 0; i < ps.length(); i++) {
+                                    sb.append(ps.getJSONObject(i).optString("text", ""));
+                                }
+                            }
+                            String t = sb.toString().trim();
+                            if (!t.isEmpty()) {
+                                return t;
+                            }
+                            err = "No speech detected";
+                        }
+                    }
+                } catch (Exception e) {
+                    err = e.getClass().getSimpleName() + ": " + e.getMessage();
+                } finally {
+                    if (c != null) {
+                        c.disconnect();
                     }
                 }
-                String t = sb.toString().trim();
-                if (!t.isEmpty()) {
-                    return t;
-                }
-                lastErr = "No speech detected";
-            } catch (Exception e) {
-                lastErr = e.getClass().getSimpleName() + ": " + e.getMessage();
-            } finally {
-                if (c != null) {
-                    c.disconnect();
+                if (firstErr == null && err != null) {
+                    firstErr = err;
                 }
             }
         }
-        throw new Exception(lastErr);
+        String out = firstErr == null ? "Unknown error" : firstErr;
+        if (out.length() > 200) {
+            out = out.substring(0, 200);
+        }
+        throw new Exception(out);
     }
 }
